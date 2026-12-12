@@ -1,5 +1,5 @@
 // ==UserScript==
-// @name         Запись котов на свободных бегитах СК
+// @name         Запись котов на свободных бегитах
 // @author       Волчий Вой
 // @version      1.0
 // @description  Записывает имена и ID котиков
@@ -84,7 +84,6 @@
       display: flex;
       flex-direction: column;
       overflow: hidden;
-      user-select: none;
     }
     #cw-scribe.collapsed { height: 34px !important; min-height: 34px; }
     #cw-scribe.hidden { display: none; }
@@ -97,6 +96,7 @@
       border-bottom: 1px solid #f2f2f2;
       cursor: move;
       flex: 0 0 auto;
+      user-select: none;
     }
     #cw-scribe-title {
       font-weight: bold;
@@ -117,7 +117,9 @@
       cursor: pointer;
       line-height: 18px;
     }
-    #cw-scribe-head button:hover { background: #ffffff; color: #000000; }
+    #cw-scribe-head button:hover {
+      background: #ffffff; color: #000000;
+    }
     #cw-scribe-toolbar {
       display: flex;
       gap: 6px;
@@ -125,6 +127,7 @@
       border-bottom: 1px solid #ffffff;
       flex: 0 0 auto;
       background: #000000;
+      user-select: none;
     }
     #cw-scribe-toolbar button {
       flex: 1 1 auto;
@@ -142,6 +145,8 @@
       overflow: auto;
       padding: 8px;
       background: #1a1a1a;
+      user-select: text;
+      cursor: text;
     }
     #cw-scribe-list::-webkit-scrollbar { width: 10px; }
     #cw-scribe-list::-webkit-scrollbar-track { background: #000; }
@@ -162,6 +167,7 @@
       display: flex;
       align-items: center;
       gap: 6px;
+      user-select: none;
     }
     .cw-scribe-section-title .cw-copy-btn {
       margin-left: auto;
@@ -170,6 +176,8 @@
       color: #e8e8e8;
       word-break: break-word;
       white-space: pre-wrap;
+      user-select: text;
+      cursor: text;
     }
     .cw-copy-btn {
       background: #1a1a1a;
@@ -189,6 +197,41 @@
       padding: 24px 8px;
       font-style: italic;
     }
+    .cw-scribe-pairs {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .cw-scribe-pair {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 4px;
+      border-radius: 4px;
+      background: #222;
+    }
+    .cw-scribe-pair:hover { background: #2c2c2c; }
+    .cw-scribe-pair-text {
+      flex: 1 1 auto;
+      color: #e8e8e8;
+      word-break: break-word;
+      user-select: text;
+      cursor: text;
+    }
+    .cw-scribe-pair-del {
+      flex: 0 0 auto;
+      background: #5a1a1a;
+      color: #ffffff;
+      border: 1px solid #ff4444;
+      border-radius: 4px;
+      width: 22px;
+      height: 22px;
+      line-height: 16px;
+      padding: 0;
+      font: 14px Verdana, sans-serif;
+      cursor: pointer;
+    }
+    .cw-scribe-pair-del:hover { background: #ff4444; color: #000000; }
     #cw-scribe-footer {
       flex: 0 0 auto;
       padding: 6px 8px;
@@ -196,6 +239,7 @@
       background: #000000;
       display: flex;
       gap: 6px;
+      user-select: none;
     }
     #cw-scribe-footer button {
       flex: 1 1 auto;
@@ -268,6 +312,65 @@
     return btn;
   }
 
+  function removeCat(id) {
+    const idx = data.cats.findIndex(c => c.id === id);
+    if (idx !== -1) data.cats.splice(idx, 1);
+    if (data.seen && data.seen[id]) delete data.seen[id];
+    saveData(data);
+    renderList();
+  }
+
+  function buildPairsSection() {
+    const section = document.createElement('div');
+    section.className = 'cw-scribe-section';
+
+    const title = document.createElement('div');
+    title.className = 'cw-scribe-section-title';
+    title.appendChild(document.createTextNode('Имя (ID)'));
+    const copyPairs = makeCopyButton(() =>
+      data.cats.map(c => `${c.name} (${c.id})`).join('\n')
+    );
+    title.appendChild(copyPairs);
+    section.appendChild(title);
+
+    if (!data.cats.length) {
+      const empty = document.createElement('div');
+      empty.className = 'cw-scribe-empty';
+      empty.textContent = 'Список пуст';
+      section.appendChild(empty);
+      return section;
+    }
+
+    const wrap = document.createElement('div');
+    wrap.className = 'cw-scribe-pairs';
+
+    data.cats.forEach(cat => {
+      const row = document.createElement('div');
+      row.className = 'cw-scribe-pair';
+
+      const text = document.createElement('span');
+      text.className = 'cw-scribe-pair-text';
+      text.textContent = `${cat.name} (${cat.id})`;
+      row.appendChild(text);
+
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'cw-scribe-pair-del';
+      del.textContent = '×';
+      del.title = 'Убрать из списка';
+      del.addEventListener('click', ev => {
+        ev.stopPropagation();
+        removeCat(cat.id);
+      });
+      row.appendChild(del);
+
+      wrap.appendChild(row);
+    });
+
+    section.appendChild(wrap);
+    return section;
+  }
+
   function renderList() {
     listEl.innerHTML = '';
     if (!data.cats.length) {
@@ -313,6 +416,8 @@
     idsSection.appendChild(idsBody);
 
     listEl.appendChild(idsSection);
+
+    listEl.appendChild(buildPairsSection());
 
     countEl.textContent = '(' + data.cats.length + ')';
   }
