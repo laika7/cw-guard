@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Запись котов на свободных бегитах
 // @author       Волчий Вой
-// @version      1.0
+// @version      1.1
 // @description  Записывает имена и ID котиков
 // @match        https://catwar.su/cw3/*
 // @match        https://catwar.net/cw3/*
@@ -69,13 +69,13 @@
   style.textContent = `
     #cw-scribe {
       position: fixed;
-      z-index: 999999;
+      z-index: 2147483647;
       top: 80px;
       left: 80px;
       width: 340px;
       height: 460px;
-      min-width: 240px;
-      min-height: 200px;
+      min-width: 1px;
+      min-height: 1px;
       background: #1a1a1a;
       color: #f2f2f2;
       border: 1px solid #f2f2f2;
@@ -84,9 +84,38 @@
       display: flex;
       flex-direction: column;
       overflow: hidden;
+      pointer-events: auto;
+      isolation: isolate;
+      -webkit-user-select: none;
+      user-select: none;
     }
-    #cw-scribe.collapsed { height: 34px !important; min-height: 34px; }
-    #cw-scribe.hidden { display: none; }
+    #cw-scribe.collapsed {
+      width: 28px !important;
+      height: 28px !important;
+      min-width: 28px;
+      min-height: 28px;
+      border-radius: 50%;
+      overflow: hidden;
+      cursor: pointer;
+    }
+    #cw-scribe.collapsed #cw-scribe-head,
+    #cw-scribe.collapsed #cw-scribe-toolbar,
+    #cw-scribe.collapsed #cw-scribe-list,
+    #cw-scribe.collapsed #cw-scribe-footer,
+    #cw-scribe.collapsed #cw-scribe-resize { display: none !important; }
+    #cw-scribe-plus {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 100%;
+      color: #ffffff;
+      background: #000000;
+      font: bold 18px/1 Verdana, sans-serif;
+      cursor: move;
+      touch-action: none;
+    }
+    #cw-scribe.collapsed #cw-scribe-plus { display: flex; }
     #cw-scribe-head {
       display: flex;
       align-items: center;
@@ -97,6 +126,8 @@
       cursor: move;
       flex: 0 0 auto;
       user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
     }
     #cw-scribe-title {
       font-weight: bold;
@@ -128,6 +159,7 @@
       flex: 0 0 auto;
       background: #000000;
       user-select: none;
+      -webkit-user-select: none;
     }
     #cw-scribe-toolbar button {
       flex: 1 1 auto;
@@ -146,6 +178,7 @@
       padding: 8px;
       background: #1a1a1a;
       user-select: text;
+      -webkit-user-select: text;
       cursor: text;
     }
     #cw-scribe-list::-webkit-scrollbar { width: 10px; }
@@ -168,6 +201,7 @@
       align-items: center;
       gap: 6px;
       user-select: none;
+      -webkit-user-select: none;
     }
     .cw-scribe-section-title .cw-copy-btn {
       margin-left: auto;
@@ -177,6 +211,7 @@
       word-break: break-word;
       white-space: pre-wrap;
       user-select: text;
+      -webkit-user-select: text;
       cursor: text;
     }
     .cw-copy-btn {
@@ -216,6 +251,7 @@
       color: #e8e8e8;
       word-break: break-word;
       user-select: text;
+      -webkit-user-select: text;
       cursor: text;
     }
     .cw-scribe-pair-del {
@@ -240,6 +276,7 @@
       display: flex;
       gap: 6px;
       user-select: none;
+      -webkit-user-select: none;
     }
     #cw-scribe-footer button {
       flex: 1 1 auto;
@@ -266,6 +303,7 @@
       background-size: 8px 8px, 8px 8px;
       background-position: 0 0, 4px 4px;
       border-top-left-radius: 4px;
+      touch-action: none;
     }
     #cw-scribe-count { color: #ffffff; }
   `;
@@ -274,6 +312,7 @@
   const root = document.createElement('div');
   root.id = 'cw-scribe';
   root.innerHTML = `
+    <div id="cw-scribe-plus">+</div>
     <div id="cw-scribe-head">
       <span id="cw-scribe-title">Коты на локации <span id="cw-scribe-count"></span></span>
       <button id="cw-scribe-min" type="button">-</button>
@@ -476,8 +515,13 @@
   function applyUI() {
     root.style.left = UI.x + 'px';
     root.style.top = UI.y + 'px';
-    root.style.width = UI.w + 'px';
-    root.style.height = UI.h + 'px';
+    if (UI.collapsed) {
+      root.style.width = '';
+      root.style.height = '';
+    } else {
+      root.style.width = UI.w + 'px';
+      root.style.height = UI.h + 'px';
+    }
     root.classList.toggle('collapsed', !!UI.collapsed);
   }
 
@@ -503,35 +547,88 @@
 
   (function makeDraggable() {
     const head = $('cw-scribe-head');
+    const plus = $('cw-scribe-plus');
     let dragging = false;
     let sx = 0, sy = 0, ox = 0, oy = 0;
+    let moved = false;
+    let dragSource = null;
 
-    head.addEventListener('mousedown', e => {
-      if (e.target.tagName === 'BUTTON') return;
+    function startDrag(px, py, source) {
       dragging = true;
-      sx = e.clientX;
-      sy = e.clientY;
+      moved = false;
+      sx = px;
+      sy = py;
       ox = UI.x;
       oy = UI.y;
-      e.preventDefault();
-    });
+      dragSource = source;
+    }
 
-    document.addEventListener('mousemove', e => {
+    function moveDrag(px, py) {
       if (!dragging) return;
-      let nx = ox + (e.clientX - sx);
-      let ny = oy + (e.clientY - sy);
-      nx = Math.max(0, Math.min(window.innerWidth - 60, nx));
-      ny = Math.max(0, Math.min(window.innerHeight - 40, ny));
+      const dx = px - sx;
+      const dy = py - sy;
+      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) moved = true;
+      let nx = ox + dx;
+      let ny = oy + dy;
+      nx = Math.max(-100, Math.min(window.innerWidth - 20, nx));
+      ny = Math.max(-10, Math.min(window.innerHeight - 20, ny));
       UI.x = nx;
       UI.y = ny;
       root.style.left = nx + 'px';
       root.style.top = ny + 'px';
+    }
+
+    function endDrag() {
+      if (!dragging) return { moved: false, source: null };
+      const result = { moved, source: dragSource };
+      dragging = false;
+      dragSource = null;
+      saveUI(UI);
+      return result;
+    }
+
+    function attach(el) {
+      el.addEventListener('mousedown', e => {
+        if (e.target.tagName === 'BUTTON') return;
+        if (e.button !== undefined && e.button !== 0) return;
+        startDrag(e.clientX, e.clientY, el);
+        e.preventDefault();
+      });
+
+      el.addEventListener('touchstart', e => {
+        if (e.target.tagName === 'BUTTON') return;
+        if (!e.touches.length) return;
+        const t = e.touches[0];
+        startDrag(t.clientX, t.clientY, el);
+      }, { passive: true });
+    }
+
+    attach(head);
+    attach(plus);
+
+    document.addEventListener('mousemove', e => {
+      if (dragging) moveDrag(e.clientX, e.clientY);
     });
 
-    document.addEventListener('mouseup', () => {
-      if (dragging) {
-        dragging = false;
-        saveUI(UI);
+    document.addEventListener('mouseup', e => {
+      const r = endDrag();
+      if (!r.moved && r.source === plus && e.button === 0) {
+        setCollapsed(false);
+      }
+    });
+
+    document.addEventListener('touchmove', e => {
+      if (!dragging) return;
+      if (!e.touches.length) return;
+      const t = e.touches[0];
+      moveDrag(t.clientX, t.clientY);
+      e.preventDefault();
+    }, { passive: false });
+
+    document.addEventListener('touchend', () => {
+      const r = endDrag();
+      if (!r.moved && r.source === plus) {
+        setCollapsed(false);
       }
     });
   })();
@@ -541,34 +638,66 @@
     let resizing = false;
     let sx = 0, sy = 0, ow = 0, oh = 0;
 
-    handle.addEventListener('mousedown', e => {
+    function startResize(px, py) {
       if (UI.collapsed) return;
       resizing = true;
-      sx = e.clientX;
-      sy = e.clientY;
+      sx = px;
+      sy = py;
       ow = UI.w;
       oh = UI.h;
+    }
+
+    function moveResize(px, py) {
+      if (!resizing) return;
+      let nw = ow + (px - sx);
+      let nh = oh + (py - sy);
+      nw = Math.max(1, nw);
+      nh = Math.max(1, nh);
+      UI.w = nw;
+      UI.h = nh;
+      root.style.width = nw + 'px';
+      root.style.height = nh + 'px';
+    }
+
+    function endResize() {
+      if (!resizing) return;
+      resizing = false;
+      saveUI(UI);
+    }
+
+    handle.addEventListener('mousedown', e => {
+      if (e.button !== undefined && e.button !== 0) return;
+      startResize(e.clientX, e.clientY);
       e.preventDefault();
       e.stopPropagation();
     });
 
     document.addEventListener('mousemove', e => {
-      if (!resizing) return;
-      let nw = ow + (e.clientX - sx);
-      let nh = oh + (e.clientY - sy);
-      nw = Math.max(240, Math.min(900, nw));
-      nh = Math.max(180, Math.min(900, nh));
-      UI.w = nw;
-      UI.h = nh;
-      root.style.width = nw + 'px';
-      root.style.height = nh + 'px';
+      if (resizing) moveResize(e.clientX, e.clientY);
     });
 
     document.addEventListener('mouseup', () => {
-      if (resizing) {
-        resizing = false;
-        saveUI(UI);
-      }
+      endResize();
+    });
+
+    handle.addEventListener('touchstart', e => {
+      if (!e.touches.length) return;
+      const t = e.touches[0];
+      startResize(t.clientX, t.clientY);
+      e.preventDefault();
+      e.stopPropagation();
+    }, { passive: false });
+
+    document.addEventListener('touchmove', e => {
+      if (!resizing) return;
+      if (!e.touches.length) return;
+      const t = e.touches[0];
+      moveResize(t.clientX, t.clientY);
+      e.preventDefault();
+    }, { passive: false });
+
+    document.addEventListener('touchend', () => {
+      endResize();
     });
   })();
 
